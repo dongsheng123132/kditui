@@ -35,9 +35,33 @@ auth = oss2.Auth(AK, SK)
 bucket = oss2.Bucket(auth, ENDPOINT, BUCKET)
 
 
+# 需要过滤的目录和文件
+SKIP_DIRS = ('.git', '__pycache__', '新建文件夹', '无压缩', 'new')
+SKIP_FILES = ('upload_oss.py', '部署说明.md', '.gitignore', 'README.md')
+
 def should_skip(path: str) -> bool:
-    parts = path.replace('\\', '/').split('/')
-    return any(p in ('.git', '__pycache__') for p in parts)
+    """判断文件或目录是否应该跳过"""
+    # 转换为统一的分隔符
+    normalized = path.replace('\\', '/')
+    parts = normalized.split('/')
+    
+    # 检查目录名
+    for part in parts:
+        if part in SKIP_DIRS:
+            return True
+        # 跳过隐藏目录
+        if part.startswith('.'):
+            return True
+    
+    # 检查文件名
+    filename = os.path.basename(path)
+    if filename in SKIP_FILES:
+        return True
+    # 跳过隐藏文件
+    if filename.startswith('.'):
+        return True
+    
+    return False
 
 
 def upload_file(local_path: str, key: str):
@@ -52,14 +76,23 @@ def upload_file(local_path: str, key: str):
 def main():
     count = 0
     bytes_total = 0
+    uploaded_files = []
+    
+    print(f'开始扫描目录: {ROOT}')
+    print(f'目标 Bucket: {BUCKET}')
+    print('-' * 50)
+    
     for root, dirs, files in os.walk(ROOT):
-        # 过滤目录
-        dirs[:] = [d for d in dirs if d not in ('.git', '__pycache__')]
+        # 过滤不需要的目录（原地修改dirs列表，避免遍历不需要的目录）
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith('.')]
+        
         for name in files:
             lp = os.path.join(root, name)
             if should_skip(lp):
                 continue
+            
             rel = os.path.relpath(lp, ROOT).replace('\\', '/')
+            uploaded_files.append(rel)
             upload_file(lp, rel)
             count += 1
             try:
@@ -67,7 +100,13 @@ def main():
             except OSError:
                 pass
 
-    print(f'Done. Uploaded {count} files, {bytes_total} bytes.')
+    print('-' * 50)
+    print(f'✅ 上传完成！')
+    print(f'   文件数量: {count} 个')
+    print(f'   总大小: {bytes_total / 1024 / 1024:.2f} MB')
+    print(f'\n📁 已上传的文件列表:')
+    for f in sorted(uploaded_files):
+        print(f'   - {f}')
 
     # 站点托管配置（可选）
     try:
